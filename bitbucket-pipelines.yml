@@ -18,7 +18,8 @@ definitions:
 
 pipelines:
   branches:
-    bugfix/*: *build-test
+    bugfix/*:
+      - step: *build-test
     feature/*:
       - step: *build-test
     develop:
