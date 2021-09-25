@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=https://bitbucket.org/atlassianlabs/atlascode/raw/main/resources/schemas/pipelines-schema.json
+# ##########
+
+image: maven:3.8.2-jdk-8
+
+options:
+  max-time: 10
+definitions:
+  caches:
+    maven-develop: ~/.m2/repository
+  steps:
+    - step: &build-test
+        name: Build & Test
+        caches:
+          - maven
+        script:
+          - mvn -B verify
+
+pipelines:
+  branches:
+    bugfix/*: *build-test
+    feature/*:
+      - step: *build-test
+    develop:
+      - step:
+          name: Develop Build & Test
+          caches:
+            - maven
+            - maven-develop
+          script:
+            - mvn -B verify
+      - step:
+          name: Publish Snapshot Artifact(s)
+          caches:
+            - maven
+            - maven-develop
+          script:
+            - echo "Publishing snapshot artifact(s)..."
+            - mvn -s build-tools/settings.xml clean deploy -B -DskipTests -Dmaven.test.skip=true -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -P ossrh-mvn-publish,nbm-release
+
+  tags:
+    '*':
+      - step:
+          name: Publish Release Artifact(s)
+          caches:
+            - maven
+            - maven-develop
+          script:
+            - echo "Publishing release artifact(s)..."
+            - mvn -s build-tools/settings.xml clean deploy -B -DskipTests -Dmaven.test.skip=true -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -P ossrh-mvn-publish,nbm-release
+
+            #
+#            - mvn -s build-tools/settings.xml org.sonatype.plugins:nexus-staging-maven-plugin:1.6.8:release -DserverId=ossrh-stage -DnexusUrl=https://oss.sonatype.org -P ossrh-mvn-publish,nbm-release
+
+  custom:
+    release:
+      - variables:
+        - name: NXT_RELEASE_LEVEL
+      - step:
+          name: Release
+          caches:
+            - maven
+          script:
+            # Determine the release profile
+            - TBSS_RELEASE_PROFILE=$(if [[ $NXT_RELEASE_LEVEL == "minor" ]]; then echo "next-snapshot-minor"; else if [[ $NXT_RELEASE_LEVEL == "major" ]]; then echo "next-snapshot-major"; else echo "next-snapshot-minor"; fi; fi)
+
+            # Create a temporary local branch for editing
+            - TBSS_JOB_BRANCH_NAME=ver_update_${BITBUCKET_BUILD_NUMBER}
+            - git checkout -b ${TBSS_JOB_BRANCH_NAME}
+            - git remote set-url origin https://${PIPELINE_AUTH_DETAIL}@bitbucket.org/${BITBUCKET_REPO_FULL_NAME}
+
+            # Actual process
+            - echo "Using release profile ${TBSS_RELEASE_PROFILE}"
+            - mvn validate initialize -B -DskipTests -P set-release-version -N
+            - TBSS_RELEASE_VERSION=$(mvn org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)
+            - git commit -a -m "Update release version ${TBSS_RELEASE_VERSION}"
+
+            # Push changes to develop and master - Ignore push errors
+            - git push origin ${TBSS_JOB_BRANCH_NAME}:develop || true
+            - git push origin ${TBSS_JOB_BRANCH_NAME}:master || true
+
+            # Create and push the tag
+            - git tag -a $TBSS_RELEASE_VERSION -m "Release of version $TBSS_RELEASE_VERSION"
+            - git push origin $TBSS_RELEASE_VERSION
+
+            # Update to new snapshot and push to develop
+            - mvn validate initialize -B -DskipTests -P${TBSS_RELEASE_PROFILE} -N
+            - TBSS_SNAPSHOT_VERSION=$(mvn org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)
+            - git commit -a -m "Update to next snapshot version $TBSS_SNAPSHOT_VERSION"
+            - git push origin ${TBSS_JOB_BRANCH_NAME}:develop || true

@@ -1,0 +1,4 @@
+Manifest-Version: 1.0
+AutoUpdate-Show-In-Client: true
+OpenIDE-Module-Layer: com/shadowoflies/yaml/shade/nb/layer.xml
+OpenIDE-Module-Localizing-Bundle: com/shadowoflies/yaml/shade/nb/Bundle.properties
