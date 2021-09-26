@@ -26,11 +26,12 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.everit.json.schema.Schema;
 import org.everit.json.schema.ValidationException;
 import org.json.JSONObject;
 import org.openide.filesystems.FileObject;
-import org.openide.util.Exceptions;
 import org.yaml.snakeyaml.Yaml;
 
 /**
@@ -40,6 +41,8 @@ import org.yaml.snakeyaml.Yaml;
  * @author Gavin Boshoff
  */
 public class YamlSchemaViolationTranslator {
+
+    private static final Logger LOGGER = Logger.getLogger(YamlSchemaViolationTranslator.class.getName());
 
     private static final Pattern TKN_EXTR_KEY_PTRN = Pattern.compile("extraneous key \\[(.*)\\]");
     private static final Pattern TKN_SPLIT_PTRN = Pattern.compile("/");
@@ -52,6 +55,7 @@ public class YamlSchemaViolationTranslator {
         this.yamlHandler = new Yaml();
     }
 
+    @SuppressWarnings("UseSpecificCatch")
     List<Violation> translate(FileObject file) {
         JSONObject jsonFromYaml;
         Schema yamlSchema;
@@ -63,7 +67,8 @@ public class YamlSchemaViolationTranslator {
             return executeValidation(file, yamlSchema, jsonFromYaml);
         } catch (Exception ex) {
             // We intentionally catch anything we did not expect to avoid disrupting the IDE
-            Exceptions.printStackTrace(ex);
+            LOGGER.log(Level.INFO, "Failed to complete the violation translation. "
+                    + "Some violations may not be shown", ex);
             return Collections.emptyList();
         }
     }

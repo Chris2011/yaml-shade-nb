@@ -23,19 +23,22 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.openide.cookies.LineCookie;
 import org.openide.filesystems.FileObject;
 import org.openide.loaders.DataObject;
 import org.openide.loaders.DataObjectNotFoundException;
 import org.openide.text.Annotatable;
 import org.openide.text.Line;
-import org.openide.util.Exceptions;
 
 /**
  *
  * @author Gavin Boshoff
  */
 public class YamlSchemaValidator {
+
+    private static final Logger LOGGER = Logger.getLogger(YamlSchemaValidator.class.getName());
 
     private static final YamlSchemaValidator INSTANCE = new YamlSchemaValidator();
 
@@ -83,8 +86,8 @@ public class YamlSchemaValidator {
                 // Process the validation
                 validateFile(dataObject, file, lineCookie);
             }
-        } catch (DataObjectNotFoundException ex) {
-            Exceptions.printStackTrace(ex);
+        } catch (DataObjectNotFoundException donfe) {
+            LOGGER.log(Level.SEVERE, "Failed to retrieve data object for file: " + file, donfe);
         }
     }
 
