@@ -20,18 +20,21 @@ import static com.shadowoflies.yaml.shade.nb.YamlSchemaViolation.ANNOTATION_TYPE
 
 import java.util.LinkedList;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.netbeans.spi.tasklist.FileTaskScanner;
 import org.netbeans.spi.tasklist.Task;
 import org.openide.filesystems.FileObject;
 import org.openide.loaders.DataObject;
 import org.openide.loaders.DataObjectNotFoundException;
-import org.openide.util.Exceptions;
 
 /**
  *
  * @author Gavin Boshoff
  */
 public class SchemaYamlScanner extends FileTaskScanner {
+
+    private static final Logger LOGGER = Logger.getLogger(SchemaYamlScanner.class.getName());
 
     private static final String GROUP_NAME = "nb-tasklist-error";
 
@@ -62,8 +65,8 @@ public class SchemaYamlScanner extends FileTaskScanner {
                         tasks.add(Task.create(resource, GROUP_NAME, violation.getShortDescription(), violation.getLineNumber() + 1));
                     }
                 }
-            } catch (DataObjectNotFoundException ex) {
-                Exceptions.printStackTrace(ex);
+            } catch (DataObjectNotFoundException donfe) {
+                LOGGER.log(Level.SEVERE, "Failed to find data object for resource : " + resource, donfe);
             }
         }
 

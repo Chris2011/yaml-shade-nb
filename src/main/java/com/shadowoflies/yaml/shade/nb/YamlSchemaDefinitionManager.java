@@ -26,6 +26,8 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.validator.routines.UrlValidator;
@@ -40,13 +42,14 @@ import org.everit.json.schema.loader.SchemaLoader;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 import org.openide.filesystems.FileObject;
-import org.openide.util.Exceptions;
 
 /**
  *
  * @author Gavin Boshoff
  */
 public class YamlSchemaDefinitionManager {
+
+    private static final Logger LOGGER = Logger.getLogger(YamlSchemaDefinitionManager.class.getName());
 
     private static final Pattern SCHEMA_URL_PTRN = Pattern.compile("yaml-language-server: ?\\$schema=(.*)");
 
@@ -108,7 +111,7 @@ public class YamlSchemaDefinitionManager {
                 }
             }
         } catch (IOException ioe) {
-            Exceptions.printStackTrace(ioe);
+            LOGGER.log(Level.SEVERE, "Failed to read file to extract schema location", ioe);
         }
 
         return null;
@@ -153,18 +156,19 @@ public class YamlSchemaDefinitionManager {
                 }
             }
         } catch (IOException ioe) {
-            Exceptions.printStackTrace(ioe);
+            LOGGER.log(Level.INFO, "Failed to load schema from URL: " + schemaUrl, ioe);
             return SchemaLoadResult.HTTP_ERROR;
         }
     }
 
     private SchemaLoadResult loadFromFtp(String schemaFtp) {
         InputStream inputStream = null;
-        URLConnection urlConnection;
-        JSONObject rawSchema;
-        Schema schema;
 
         try {
+            URLConnection urlConnection;
+            JSONObject rawSchema;
+            Schema schema;
+
             urlConnection = new URL(schemaFtp).openConnection();
             inputStream = urlConnection.getInputStream();
 
@@ -175,10 +179,10 @@ public class YamlSchemaDefinitionManager {
 
             return SchemaLoadResult.LOADED_NEW;
         } catch (MalformedURLException mue) {
-            Exceptions.printStackTrace(mue);
+            LOGGER.log(Level.INFO, "FTP Location malformed: " + schemaFtp, mue);
             return SchemaLoadResult.INVALID_URL;
         } catch (IOException ioe) {
-            Exceptions.printStackTrace(ioe);
+            LOGGER.log(Level.INFO, "Failed to load schema from FTP: " + schemaFtp, ioe);
             return SchemaLoadResult.FTP_ERROR;
         } finally {
             silentClose(inputStream);
@@ -187,11 +191,12 @@ public class YamlSchemaDefinitionManager {
 
     private SchemaLoadResult loadFromFile(String schemaFile) {
         InputStream inputStream = null;
-        URLConnection urlConnection;
-        JSONObject rawSchema;
-        Schema schema;
 
         try {
+            URLConnection urlConnection;
+            JSONObject rawSchema;
+            Schema schema;
+
             urlConnection = new URI(schemaFile).toURL().openConnection();
             inputStream = urlConnection.getInputStream();
 
@@ -202,10 +207,10 @@ public class YamlSchemaDefinitionManager {
 
             return SchemaLoadResult.LOADED_NEW;
         } catch (URISyntaxException | MalformedURLException ex) {
-            Exceptions.printStackTrace(ex);
+            LOGGER.log(Level.INFO, "FILE Location malformed: " + schemaFile, ex);
             return SchemaLoadResult.INVALID_URL;
         } catch (IOException ioe) {
-            Exceptions.printStackTrace(ioe);
+            LOGGER.log(Level.INFO, "Failed to load schema from FILE: " + schemaFile, ioe);
             return SchemaLoadResult.FILE_ERROR;
         } finally {
             silentClose(inputStream);
