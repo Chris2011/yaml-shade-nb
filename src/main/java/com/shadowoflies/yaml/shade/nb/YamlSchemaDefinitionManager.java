@@ -16,7 +16,14 @@
 
 package com.shadowoflies.yaml.shade.nb;
 
+import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLConnection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -43,28 +50,39 @@ public class YamlSchemaDefinitionManager {
 
     private static final Pattern SCHEMA_URL_PTRN = Pattern.compile("yaml-language-server: ?\\$schema=(.*)");
 
-    enum SchemaLoadResult { NO_SCHEMA, LOADED_NEW, LOADED_CACHE, INVALID_URL, HTTP_ERROR, OTHER_ERROR };
+    enum SchemaLoadResult {
+        NO_SCHEMA,
+        LOADED_NEW,
+        LOADED_CACHE,
+        INVALID_URL,
+        HTTP_ERROR,
+        FTP_ERROR,
+        FILE_ERROR,
+        OTHER_ERROR
+    };
+
+    private static final String[] ALLOWED_SCHEMES = {"http", "https", "ftp", "file"};
 
     private final Map<String, Schema> schemaCache;
     private final UrlValidator urlValidator;
 
     YamlSchemaDefinitionManager() {
         this.schemaCache = new HashMap<>();
-        this.urlValidator = UrlValidator.getInstance();
+        this.urlValidator = new UrlValidator(ALLOWED_SCHEMES);
     }
 
     SchemaLoadResult loadSchema(FileObject file) {
-        String schemaUrl;
+        String schemaLocation;
 
-        schemaUrl = extractSchemaUrl(file);
+        schemaLocation = extractSchemaLocation(file);
 
-        if (schemaUrl != null) {
-            if (!this.schemaCache.containsKey(schemaUrl)) {
-                if (!this.urlValidator.isValid(schemaUrl)) {
+        if (schemaLocation != null) {
+            if (!this.schemaCache.containsKey(schemaLocation)) {
+                if (!this.urlValidator.isValid(schemaLocation)) {
                     return SchemaLoadResult.INVALID_URL;
                 }
 
-                return loadFromUrl(schemaUrl);
+                return loadSchema(schemaLocation);
             } else {
                 return SchemaLoadResult.LOADED_CACHE;
             }
@@ -74,10 +92,10 @@ public class YamlSchemaDefinitionManager {
     }
 
     Schema getSchema(FileObject file) {
-        return this.schemaCache.get(extractSchemaUrl(file));
+        return this.schemaCache.get(extractSchemaLocation(file));
     }
 
-    private String extractSchemaUrl(final FileObject file) {
+    private String extractSchemaLocation(FileObject file) {
         try {
             Matcher matcher;
 
@@ -94,6 +112,24 @@ public class YamlSchemaDefinitionManager {
         }
 
         return null;
+    }
+
+    private SchemaLoadResult loadSchema(String schemaLocation) {
+        String locationScheme;
+
+        locationScheme = schemaLocation.substring(0, schemaLocation.indexOf(':'));
+
+        switch (locationScheme) {
+            case "http":
+            case "https":
+                return loadFromUrl(schemaLocation);
+            case "ftp":
+                return loadFromFtp(schemaLocation);
+            case "file":
+                return loadFromFile(schemaLocation);
+            default:
+                return SchemaLoadResult.INVALID_URL;
+        }
     }
 
     private SchemaLoadResult loadFromUrl(String schemaUrl) {
@@ -119,6 +155,72 @@ public class YamlSchemaDefinitionManager {
         } catch (IOException ioe) {
             Exceptions.printStackTrace(ioe);
             return SchemaLoadResult.HTTP_ERROR;
+        }
+    }
+
+    private SchemaLoadResult loadFromFtp(String schemaFtp) {
+        InputStream inputStream = null;
+        URLConnection urlConnection;
+        JSONObject rawSchema;
+        Schema schema;
+
+        try {
+            urlConnection = new URL(schemaFtp).openConnection();
+            inputStream = urlConnection.getInputStream();
+
+            rawSchema = new JSONObject(new JSONTokener(inputStream));
+            schema = SchemaLoader.load(rawSchema);
+
+            this.schemaCache.put(schemaFtp, schema);
+
+            return SchemaLoadResult.LOADED_NEW;
+        } catch (MalformedURLException mue) {
+            Exceptions.printStackTrace(mue);
+            return SchemaLoadResult.INVALID_URL;
+        } catch (IOException ioe) {
+            Exceptions.printStackTrace(ioe);
+            return SchemaLoadResult.FTP_ERROR;
+        } finally {
+            silentClose(inputStream);
+        }
+    }
+
+    private SchemaLoadResult loadFromFile(String schemaFile) {
+        InputStream inputStream = null;
+        URLConnection urlConnection;
+        JSONObject rawSchema;
+        Schema schema;
+
+        try {
+            urlConnection = new URI(schemaFile).toURL().openConnection();
+            inputStream = urlConnection.getInputStream();
+
+            rawSchema = new JSONObject(new JSONTokener(inputStream));
+            schema = SchemaLoader.load(rawSchema);
+
+            this.schemaCache.put(schemaFile, schema);
+
+            return SchemaLoadResult.LOADED_NEW;
+        } catch (URISyntaxException | MalformedURLException ex) {
+            Exceptions.printStackTrace(ex);
+            return SchemaLoadResult.INVALID_URL;
+        } catch (IOException ioe) {
+            Exceptions.printStackTrace(ioe);
+            return SchemaLoadResult.FILE_ERROR;
+        } finally {
+            silentClose(inputStream);
+        }
+    }
+
+    private void silentClose(Closeable... closeables) {
+        for (Closeable closeable : closeables) {
+            if (closeable != null) {
+                try {
+                    closeable.close();
+                } catch (IOException ioe) {
+                    // Ignore error (silent)
+                }
+            }
         }
     }
 }
