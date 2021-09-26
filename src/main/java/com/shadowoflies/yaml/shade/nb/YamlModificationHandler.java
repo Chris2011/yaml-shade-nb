@@ -21,6 +21,7 @@ import java.beans.PropertyChangeListener;
 import java.util.HashSet;
 import org.openide.filesystems.FileChangeAdapter;
 import org.openide.filesystems.FileEvent;
+import org.openide.filesystems.FileObject;
 import org.openide.loaders.DataObject;
 import org.openide.windows.OnShowing;
 import org.openide.windows.TopComponent;
@@ -80,11 +81,29 @@ public class YamlModificationHandler implements Runnable {
     // Stateless
     private static class FileChangeHandler extends FileChangeAdapter {
 
-        private FileChangeHandler() {}
+        private volatile FileObject previousFo;
+        private volatile long previousTime;
+
+        private FileChangeHandler() {
+            this.previousTime = Long.MIN_VALUE;
+        }
 
         @Override
         public void fileChanged(FileEvent fe) {
-            YamlSchemaValidator.handle(fe.getFile());
+            boolean execHandle = true;
+
+            // The IDE triggers this event from multiple sources
+            // We try and reduce repeated executions
+            if (fe.getTime() - previousTime  < 2L && previousFo == fe.getFile()) {
+                execHandle = false;
+            }
+
+            previousTime = fe.getTime();
+            previousFo = fe.getFile();
+
+            if (execHandle) {
+                YamlSchemaValidator.handle(fe.getFile());
+            }
         }
     }
 }

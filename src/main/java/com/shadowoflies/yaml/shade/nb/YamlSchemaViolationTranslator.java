@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.everit.json.schema.Schema;
 import org.everit.json.schema.ValidationException;
 import org.json.JSONObject;
@@ -61,6 +62,7 @@ public class YamlSchemaViolationTranslator {
 
             return executeValidation(file, yamlSchema, jsonFromYaml);
         } catch (Exception ex) {
+            // We intentionally catch anything we did not expect to avoid disrupting the IDE
             Exceptions.printStackTrace(ex);
             return Collections.emptyList();
         }
@@ -115,38 +117,49 @@ public class YamlSchemaViolationTranslator {
 
     private void mapViolations(FileObject file, List<Violation> violations) throws IOException {
         for (Violation violation : violations) {
-            Iterator<String> tokens;
+            Iterator<Token> tokens;
             Token token;
 
-            int matchedIndices = -1;
-            int tokenIndex = 0;
-
-            tokens = pointerTokens(violation).iterator();
+            tokens = pointerTokens(violation).stream().map(Token::new).iterator();
             if (!tokens.hasNext()) {
                 continue;
             }
 
-            token = new Token(tokens.next());
-
-            if (token.index) {
-                tokenIndex = token.asInt();
-                matchedIndices = -1;
-            }
+            token = tokens.next();
 
             List<String> fileLines = file.asLines();
             String line;
 
             for (int lIdx = 0; lIdx < fileLines.size(); lIdx++) {
                 line = fileLines.get(lIdx);
+
                 if (token.index) {
-                    token = new Token(tokens.next());
+                    int matchedIndices;
+                    int tknIdx;
+
+                    tknIdx = token.idxValue;
+                    matchedIndices = -1;
+
+                    token = tokens.next();
 
                     do {
                         if (matchesIndexToken(line, token)) {
                             matchedIndices++;
 
-                            if (matchedIndices < tokenIndex && ++lIdx < fileLines.size()) {
+                            if (matchedIndices < tknIdx && ++lIdx < fileLines.size() && token.anchorRef == null) {
                                 line = fileLines.get(lIdx);
+                            } else if (tokens.hasNext()) {
+                                Optional<String> anchorRef;
+
+                                anchorRef = getPotentialAnchorRef(line);
+                                if (anchorRef.isPresent()) {
+                                    token.setAnchorRef(anchorRef.get());
+
+                                    // The anchor position is unknown, so we need to start from the top
+                                    lIdx = 0;
+                                } else {
+                                    break;
+                                }
                             } else {
                                 break;
                             }
@@ -158,23 +171,23 @@ public class YamlSchemaViolationTranslator {
                     } while (true);
 
                     if (tokens.hasNext()) {
-                        token = new Token(tokens.next());
-
-                        if (token.index) {
-                            tokenIndex = token.asInt();
-                            matchedIndices = -1;
-                        }
+                        token = tokens.next();
                     } else {
                         violation.setLine(lIdx);
                         break;
                     }
                 } else if (matchesToken(line, token)) {
                     if (tokens.hasNext()) {
-                        token = new Token(tokens.next());
+                        Optional<String> anchorRef;
 
-                        if (token.index) {
-                            tokenIndex = token.asInt();
-                            matchedIndices = -1;
+                        anchorRef = getPotentialAnchorRef(line);
+                        if (anchorRef.isPresent()) {
+                            token.setAnchorRef(anchorRef.get());
+
+                            // The anchor position is unknown, so we need to start from the top
+                            lIdx = 0;
+                        } else {
+                            token = tokens.next();
                         }
                     } else {
                         violation.setLine(lIdx);
@@ -222,7 +235,7 @@ public class YamlSchemaViolationTranslator {
                     }
 
                     if (lc == token.chars[0]) {
-                        return tokenMatches(token, lineChars, lc, cIdx);
+                        return tokenMatches(token, lineChars, cIdx);
                     }
                 }
             }
@@ -248,14 +261,14 @@ public class YamlSchemaViolationTranslator {
             }
 
             if (lc == token.chars[0]) {
-                return tokenMatches(token, lineChars, lc, cIdx);
+                return tokenMatches(token, lineChars, cIdx);
             }
         }
 
         return false;
     }
 
-    private boolean tokenMatches(Token token, char[] lineChars, char lc, int cIdx) {
+    private boolean tokenMatches(Token token, char[] lineChars, int cIdx) {
         if (cIdx + token.chars.length >= lineChars.length) {
             return false;
         }
@@ -266,9 +279,69 @@ public class YamlSchemaViolationTranslator {
             }
         }
 
-        lc = lineChars[cIdx + token.chars.length];
+        char lc = lineChars[cIdx + token.chars.length];
 
-        return lc == ':' || lc == ' ';
+        if (lc == ':' || lc == ' ') {
+            if (token.anchorRef != null) {
+                return matchesAnchorRef(token, lineChars, cIdx + token.chars.length);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private boolean matchesAnchorRef(Token token, char[] lineChars, int cIdx) {
+        char[] arChars;
+        char lc;
+
+        arChars = token.anchorRef.toCharArray();
+
+        if (cIdx + arChars.length >= lineChars.length) {
+            return false;
+        }
+
+        while ((lc = lineChars[cIdx]) != arChars[0]) {
+            if (lc == ':' || lc == ' ' || lc == '&') {
+                cIdx++;
+            } else {
+                return false;
+            }
+        }
+
+        for (int arIdx = 1; arIdx < arChars.length; arIdx++) {
+            if (lineChars[cIdx + arIdx] != arChars[arIdx]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private Optional<String> getPotentialAnchorRef(String line) {
+        char[] lineChars;
+
+        lineChars = line.toCharArray();
+        for (int cIdx = 0; cIdx < lineChars.length; cIdx++) {
+            if (lineChars[cIdx] == ':') {
+                while (++cIdx < lineChars.length) {
+                    switch (lineChars[cIdx]) {
+                        case ' ':
+                            break;
+                        case '*':
+                            return Optional.of(line.substring(cIdx + 1).trim());
+                        default:
+                            return Optional.empty();
+                    }
+                }
+
+                return Optional.empty();
+            }
+        }
+
+        // This is a logically unreachable statement
+        return Optional.empty();
     }
 
     static class Violation {
@@ -315,14 +388,17 @@ public class YamlSchemaViolationTranslator {
         private final String token;
         private final char[] chars;
 
+        private String anchorRef;
+        private int idxValue;
+
         private Token(String token) {
             this.token = token;
             this.chars = tokenChars(token);
-            this.index = this.isIndexToken(this.chars);
+            this.index = this.isIndexToken();
         }
 
-        private int asInt() {
-            return Integer.parseInt(this.token);
+        private void setAnchorRef(String anchorRef) {
+            this.anchorRef = anchorRef;
         }
 
         private char[] tokenChars(String token) {
@@ -346,16 +422,18 @@ public class YamlSchemaViolationTranslator {
             }
         }
 
-        private boolean isIndexToken(char[] token) {
+        private boolean isIndexToken() {
             int idx = 0;
 
-            while (idx < token.length) {
-                if (token[idx] < '0' || token[idx] > '9') {
+            while (idx < chars.length) {
+                if (chars[idx] < '0' || chars[idx] > '9') {
                     return false;
                 }
 
                 idx++;
             }
+
+            this.idxValue = Integer.parseInt(this.token);
 
             return true;
         }

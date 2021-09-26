@@ -48,10 +48,7 @@ pipelines:
             - maven-develop
           script:
             - echo "Publishing release artifact(s)..."
-            - mvn -s build-tools/settings.xml clean deploy -B -DskipTests -Dmaven.test.skip=true -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -P ossrh-mvn-publish,nbm-release
-
-            #
-#            - mvn -s build-tools/settings.xml org.sonatype.plugins:nexus-staging-maven-plugin:1.6.8:release -DserverId=ossrh-stage -DnexusUrl=https://oss.sonatype.org -P ossrh-mvn-publish,nbm-release
+            - mvn -s build-tools/settings.xml clean deploy -B -DskipTests -Dmaven.test.skip=true -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -P ossrh-mvn-publish,nbm-release,sonatype-release
 
   custom:
     release:
@@ -74,7 +71,7 @@ pipelines:
             - echo "Using release profile ${TBSS_RELEASE_PROFILE}"
             - mvn validate initialize -B -DskipTests -P set-release-version -N
             - TBSS_RELEASE_VERSION=$(mvn org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)
-            - git commit -a -m "Update release version ${TBSS_RELEASE_VERSION}"
+            - git commit -a -m "Update release version ${TBSS_RELEASE_VERSION} [skip ci]"
 
             # Push changes to develop and master - Ignore push errors
             - git push origin ${TBSS_JOB_BRANCH_NAME}:develop || true
