@@ -50,6 +50,12 @@ pipelines:
             - echo "Publishing release artifact(s)..."
             - mvn -s build-tools/settings.xml clean deploy -B -DskipTests -Dmaven.test.skip=true -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -P ossrh-mvn-publish,nbm-release,sonatype-release
 
+            - pipe: atlassian/bitbucket-upload-file:0.3.2
+              variables:
+                BITBUCKET_USERNAME: $PUBLISH_ARTIFACT_USR
+                BITBUCKET_APP_PASSWORD: $PUBLISH_ARTIFACT_PWD
+                FILENAME: 'target/yaml-shade-nb-*.nbm'
+
   custom:
     release:
       - variables:
