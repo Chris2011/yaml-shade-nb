@@ -44,6 +44,16 @@ import org.json.JSONTokener;
 import org.openide.filesystems.FileObject;
 
 /**
+ * Serves for the management of schema definitions that have been used during the current IDE session. The definition
+ * manager takes responsibility for the following:
+ * <ul>
+ * <li>Check whether or not a schema is associated with a given file</li>
+ * <li>Check whether or not the schema location is properly formulated</li>
+ * <li>Retrieve the schema definition from the specified location</li>
+ * <li>Cache the schema definition for continuous use</li>
+ * </ul>
+ * The single definition manager handles all schema definitions, even if there are different files using different
+ * schemas.
  *
  * @author Gavin Boshoff
  */
@@ -51,29 +61,55 @@ public class YamlSchemaDefinitionManager {
 
     private static final Logger LOGGER = Logger.getLogger(YamlSchemaDefinitionManager.class.getName());
 
+    /** Pattern to find the schema location from a given line in a file */
     private static final Pattern SCHEMA_URL_PTRN = Pattern.compile("yaml-language-server: ?\\$schema=(.*)");
 
+    /**
+     * Potential result values that can, in the event of a negative result, also be handled and displayed as a violation
+     * within the associated {@code yaml} file.
+     */
     enum SchemaLoadResult {
+        /** Neutral: No schema value */
         NO_SCHEMA,
+        /** Positive: Previously unseen schema definition loaded into cache */
         LOADED_NEW,
+        /** Positive: Previously loaded schema definition reloaded from cache */
         LOADED_CACHE,
+        /** Negative: Location value provided for schema is considered invalid */
         INVALID_URL,
+        /** Negative: Error associated with schema loaded through HTTP(S) */
         HTTP_ERROR,
+        /** Negative: Error associated with schema loaded through FTP */
         FTP_ERROR,
+        /** Negative: Error associated with schema loaded through FILE protocol */
         FILE_ERROR,
+        /** Negative: Any other unexpected error */
         OTHER_ERROR
     };
 
+    /** Set of allowed schemes for schema location. These are the ones currently being handled */
     private static final String[] ALLOWED_SCHEMES = {"http", "https", "ftp", "file"};
 
     private final Map<String, Schema> schemaCache;
     private final UrlValidator urlValidator;
 
+    /**
+     * Creates a new instance of the {@code YamlSchemaDefinitionManager}. It is expected that only 1 would be created in
+     * any given IDE session, but it is possible to create additional instances.
+     */
     YamlSchemaDefinitionManager() {
         this.schemaCache = new HashMap<>();
         this.urlValidator = new UrlValidator(ALLOWED_SCHEMES);
     }
 
+    /**
+     * Instructs the manager to load the schema, if any, associated with the provided {@code FileObject}. This method
+     * can be called frequently, as it will not make calls to the external schema location once it has been retrieved.
+     *
+     * @param file The file object containing a potentially schema constrained {@code yaml} document
+     *
+     * @return The result of the load action
+     */
     SchemaLoadResult loadSchema(FileObject file) {
         String schemaLocation;
 
@@ -94,10 +130,25 @@ public class YamlSchemaDefinitionManager {
         return SchemaLoadResult.NO_SCHEMA;
     }
 
+    /**
+     * Gets the cached schema for the specified {@code FileObject}. This method is expected to only be called if a
+     * positive result was received when calling {@link #loadSchema(org.openide.filesystems.FileObject)}.
+     *
+     * @param file The file object for which the associated schema definition should be returned
+     *
+     * @return The schema definition associated with the specified file object
+     */
     Schema getSchema(FileObject file) {
         return this.schemaCache.get(extractSchemaLocation(file));
     }
 
+    /**
+     * Extract the schema location value from the file object content.
+     *
+     * @param file The {@code FileObject} potentially containing a schema definition reference
+     *
+     * @return The schema location value {@code String}
+     */
     private String extractSchemaLocation(FileObject file) {
         try {
             Matcher matcher;
@@ -117,6 +168,15 @@ public class YamlSchemaDefinitionManager {
         return null;
     }
 
+    /**
+     * Load the schema given the location. The location value is expected to already be considered well-formatted, but
+     * could still be invalid. From here, the schema location will be checked for a scheme/protocol and the schema
+     * definition retrieved accordingly.
+     *
+     * @param schemaLocation The location where the schema definition can be found
+     *
+     * @return A result representing the outcome of the load
+     */
     private SchemaLoadResult loadSchema(String schemaLocation) {
         String locationScheme;
 
@@ -135,6 +195,15 @@ public class YamlSchemaDefinitionManager {
         }
     }
 
+    /**
+     * Attempts to load the schema definition from a given URL, typically used for {@code http} or {@code https}
+     * locations.
+     *
+     * @param schemaUrl The URL where the schema definition is expected to reside
+     *
+     * @return The result of the load action. This could either indicate that the schema was successfully loaded, or
+     *      that an error occurred while attempting to load the schema
+     */
     private SchemaLoadResult loadFromUrl(String schemaUrl) {
         try (CloseableHttpClient httpClient = HttpClients.createMinimal()) {
             try (CloseableHttpResponse response = httpClient.execute(new HttpGet(schemaUrl))) {
@@ -161,6 +230,14 @@ public class YamlSchemaDefinitionManager {
         }
     }
 
+    /**
+     * Attempts to load the schema definition from a given FTP endpoint, typically used for the {@code ftp} protocol.
+     *
+     * @param schemaFtp The FTP where the schema definition is expected to reside
+     *
+     * @return The result of the load action. This could either indicate that the schema was successfully loaded, or
+     *      that an error occurred while attempting to load the schema
+     */
     private SchemaLoadResult loadFromFtp(String schemaFtp) {
         InputStream inputStream = null;
 
@@ -189,6 +266,14 @@ public class YamlSchemaDefinitionManager {
         }
     }
 
+    /**
+     * Attempts to load the schema definition from a given FILE location, typically used for the {@code file} protocol.
+     *
+     * @param schemaFile The File path where the schema definition is expected to reside
+     *
+     * @return The result of the load action. This could either indicate that the schema was successfully loaded, or
+     *      that an error occurred while attempting to load the schema
+     */
     private SchemaLoadResult loadFromFile(String schemaFile) {
         InputStream inputStream = null;
 
@@ -217,6 +302,12 @@ public class YamlSchemaDefinitionManager {
         }
     }
 
+    /**
+     * Silently closes one or more {@code Closeable}'s that were used. This method is {@code null}-safe and ignores any
+     * {@code IOException} that may be raised.
+     *
+     * @param closeables The {@code Closeable}'s to be closed
+     */
     private void silentClose(Closeable... closeables) {
         for (Closeable closeable : closeables) {
             if (closeable != null) {

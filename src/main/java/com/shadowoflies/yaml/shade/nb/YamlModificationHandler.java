@@ -28,36 +28,65 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
+ * A handler that takes care of handling and dispatching events associated with modifications to {@code yaml} files
+ * being edited in order to scan them.
  *
  * @author Gavin Boshoff
  */
 @OnShowing
 public class YamlModificationHandler implements Runnable {
 
+    /** Identifier for the file opened event. */
     private static final String FILE_OPENED = "opened";
 
+    /** Single instance of the file change handler added as listener to monitored files. */
     private static final FileChangeHandler CHANGE_HANDLER;
 
     static {
         CHANGE_HANDLER = new FileChangeHandler();
     }
 
+    /**
+     * Default constructor.
+     */
     public YamlModificationHandler() {}
 
+    /**
+     * Execution primarily registers the necessary listener to the IDE.
+     *
+     * @see YamlModificationHandler.Listener
+     */
     @Override
     public void run() {
         this.registerListener();
     }
 
+    /**
+     * Registers a listener on the IDE to track actions applied to files.
+     *
+     * @see YamlModificationHandler.Listener
+     */
     private void registerListener() {
         WindowManager.getDefault().getRegistry()
                 .addPropertyChangeListener(new YamlModificationHandler.Listener());
     }
 
+    /**
+     * A listener that can be attached to the IDE in order to listen for certain events. The main event(s) this listener
+     * is interested in are focused on being able to detect when a {@code yaml} file is being prepared by the IDE for
+     * use by the user.
+     * <p>
+     * When a file is detected that the listener is interested in, it will attach another listener to the file itself
+     * in order to handle events associated with the file.</p>
+     */
     static class Listener implements PropertyChangeListener {
 
+        /** Localize constructor. */
         private Listener() {}
 
+        /**
+         * {@inheritDoc}
+         */
         @Override
         public void propertyChange(PropertyChangeEvent evt) {
             if (evt.getPropertyName().equals(FILE_OPENED)) {
@@ -79,15 +108,26 @@ public class YamlModificationHandler implements Runnable {
     }
 
     // Stateless
+    /**
+     * An effectively stateless file change handler that will be added as a file change listener to all {@code yaml}
+     * files that are detected and need to be potentially processed.
+     * <p>
+     * The reason for being effectively stateless is in order to reduce the number of listeners created. Being
+     * stateless, the handler is merely responsible for dispatching the necessary actions based on the events.
+     */
     private static class FileChangeHandler extends FileChangeAdapter {
 
         private volatile FileObject previousFo;
         private volatile long previousTime;
 
+        /** Localize constructor. */
         private FileChangeHandler() {
             this.previousTime = Long.MIN_VALUE;
         }
 
+        /**
+         * {@inheritDoc}
+         */
         @Override
         public void fileChanged(FileEvent fe) {
             boolean execHandle = true;
