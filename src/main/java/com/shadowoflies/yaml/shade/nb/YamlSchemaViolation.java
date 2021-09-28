@@ -19,31 +19,53 @@ package com.shadowoflies.yaml.shade.nb;
 import org.openide.text.Annotation;
 
 /**
+ * A YAML Schema Violation annotation containing the details associated with a schema definition violation to be
+ * provided as feedback to the user.
+ *
+ * @see Annotation
  *
  * @author Gavin Boshoff
  */
 public class YamlSchemaViolation extends Annotation {
 
+    /** Required to group and identify the annotations. */
     static final String ANNOTATION_TYPE = "yaml-schema-violation";
 
     private final String message;
     private final int line;
 
+    /**
+     * Creates an annotation instance associated with a given line and presenting a given message.
+     *
+     * @param line The line at which the annotation is present and relevant
+     * @param message The message to describe the reason for the annotation
+     */
     YamlSchemaViolation(int line, String message) {
         this.line = line;
         this.message = message;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public String getAnnotationType() {
         return ANNOTATION_TYPE;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public String getShortDescription() {
         return this.message;
     }
 
+    /**
+     * The line number at which the annotation is present or relevant.
+     *
+     * @return The line number
+     */
     public int getLineNumber() {
         return this.line;
     }

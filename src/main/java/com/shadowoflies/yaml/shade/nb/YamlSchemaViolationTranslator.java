@@ -50,11 +50,25 @@ public class YamlSchemaViolationTranslator {
     private final YamlSchemaDefinitionManager schemaManager;
     private final Yaml yamlHandler;
 
+    /**
+     * Creates a new violation translator providing it with access to the schema manager.
+     *
+     * @param schemaManager The schema manager
+     */
     YamlSchemaViolationTranslator(YamlSchemaDefinitionManager schemaManager) {
         this.schemaManager = schemaManager;
         this.yamlHandler = new Yaml();
     }
 
+    /**
+     * Requests for the underlying {@code yaml} file from the {@code FileObject} to be processed and checked for
+     * violations and these violations be translated to the appropriate violation details that can be used to create
+     * annotations in the IDE.
+     *
+     * @param file The file object representing an underlying {@code yaml} file
+     *
+     * @return The list of violations representing the violation details to be presented in the IDE
+     */
     @SuppressWarnings("UseSpecificCatch")
     List<Violation> translate(FileObject file) {
         JSONObject jsonFromYaml;
@@ -73,6 +87,14 @@ public class YamlSchemaViolationTranslator {
         }
     }
 
+    /**
+     * Converts the {@code yaml} to {@code json} in order for the underlying schema validation to be able to process
+     * the document.
+     *
+     * @param yamlString The {@code yaml String} to be converted
+     *
+     * @return The {@code JSONObject} representing the provided yaml
+     */
     private JSONObject yamlToJson(String yamlString) {
         Map<String, Object> yamlDoc;
 
@@ -81,6 +103,18 @@ public class YamlSchemaViolationTranslator {
         return new JSONObject(yamlDoc);
     }
 
+    /**
+     * Triggers the validation and translation for the provided JSON object, given the validation schema and a reference
+     * to the file object.
+     *
+     * @param file The file object reference
+     * @param yamlSchema The yaml schema definition
+     * @param jsonObj The json object representing the original yaml document
+     *
+     * @return The list of violations
+     *
+     * @throws IOException If there is an issue while validating or translating the document violations
+     */
     private List<Violation> executeValidation(FileObject file, Schema yamlSchema, JSONObject jsonObj)
             throws IOException {
 
@@ -103,6 +137,13 @@ public class YamlSchemaViolationTranslator {
         }
     }
 
+    /**
+     * The violations are provided as an exception, potentially containing further exceptions. This method processes
+     * these nested exceptions recursively and adds the originating violation details to the provided list.
+     *
+     * @param ve The violation exception to be extracted
+     * @param violations The list of violations being populated
+     */
     private void extractViolation(ValidationException ve, List<Violation> violations) {
         if (ve == null) return;
 
@@ -120,6 +161,14 @@ public class YamlSchemaViolationTranslator {
         }
     }
 
+    /**
+     * Maps the violation details provided by the validator to their appropriate locations in the file object.
+     *
+     * @param file The containing file object used to find the location of each violation
+     * @param violations The violations to be mapped to their respective locations in the originating document
+     *
+     * @throws IOException If there is an error mapping the violations to the file content
+     */
     private void mapViolations(FileObject file, List<Violation> violations) throws IOException {
         for (Violation violation : violations) {
             Iterator<Token> tokens;
@@ -203,6 +252,16 @@ public class YamlSchemaViolationTranslator {
         }
     }
 
+    /**
+     * Builds a simple list of tokens pointing to the violation. This is effectively a yaml path being split into a
+     * list for easier use. Some violations refer to an actual yaml element in the violation message detail. For these,
+     * the additional key is added as the last element to the pointer list. The root token is ignored, since it always
+     * points to the root.
+     *
+     * @param violation The violation for which the pointer should be added to a list
+     *
+     * @return
+     */
     private List<String> pointerTokens(Violation violation) {
         List<String> tokens;
 
@@ -218,6 +277,15 @@ public class YamlSchemaViolationTranslator {
         return tokens;
     }
 
+    /**
+     * Checks whether or not the specified line contains the specified index token. The token is already known to be
+     * an index token and will not be checked again.
+     *
+     * @param line The {@code String} line to check
+     * @param token The index token to be checked for in the line
+     *
+     * @return {@code true} if the index token is contained in the line, {@code false} if not
+     */
     private boolean matchesIndexToken(String line, Token token) {
         char[] lineChars;
         char lc;
@@ -249,6 +317,14 @@ public class YamlSchemaViolationTranslator {
         return false;
     }
 
+    /**
+     * Checks whether or not the token is contained in the provided line. This is meant to check non-index tokens.
+     *
+     * @param line The line to check
+     * @param token The token to be checked for in the line
+     *
+     * @return {@code true} if the line contains the token, {@code false} otherwise
+     */
     private boolean matchesToken(String line, Token token) {
         char[] lineChars;
         char lc;
@@ -273,6 +349,17 @@ public class YamlSchemaViolationTranslator {
         return false;
     }
 
+    /**
+     * This is a shared method for both regular and index tokens. At the point this method is called, the line is
+     * already known to potentially contain the token. This method will check the actual token section of the line to
+     * match it with the provided token.
+     *
+     * @param token The token to check for
+     * @param lineChars The line to check converted to an array of characters
+     * @param cIdx The character index at which to start checking for the token
+     *
+     * @return {@code true} if the token is matched in the line, {@code false} otherwise
+     */
     private boolean tokenMatches(Token token, char[] lineChars, int cIdx) {
         if (cIdx + token.chars.length >= lineChars.length) {
             return false;
@@ -297,6 +384,17 @@ public class YamlSchemaViolationTranslator {
         return false;
     }
 
+    /**
+     * Checks if the given line matches a yaml anchor reference related to the specified token. At this point we should
+     * already know that the line contains the specified token, as we only want to check the anchor reference
+     * additionally.
+     *
+     * @param token The token containing an anchor reference
+     * @param lineChars The line to be checked converted to an array of characters
+     * @param cIdx The character index at which to start checking for the anchor reference in the line
+     *
+     * @return {@code true} if the anchor reference is matched, {@code false} otherwise
+     */
     private boolean matchesAnchorRef(Token token, char[] lineChars, int cIdx) {
         char[] arChars;
         char lc;
@@ -324,6 +422,14 @@ public class YamlSchemaViolationTranslator {
         return true;
     }
 
+    /**
+     * Checks the specified line for a yaml anchor reference. This should only be called for matched tokens, as it is
+     * only relevant when needing to follow the token path for the next token.
+     *
+     * @param line The line to check for a possible anchor reference
+     *
+     * @return An {@code Optional} either containing the anchor reference, if it was found, or nothing
+     */
     private Optional<String> getPotentialAnchorRef(String line) {
         char[] lineChars;
 
@@ -349,6 +455,9 @@ public class YamlSchemaViolationTranslator {
         return Optional.empty();
     }
 
+    /**
+     * Representation of a violation contained in the document.
+     */
     static class Violation {
 
         private String pointer;
@@ -387,6 +496,9 @@ public class YamlSchemaViolationTranslator {
         }
     }
 
+    /**
+     * Representation of a token that forms part of the reference path to a violation.
+     */
     private static class Token {
 
         private final boolean index;
@@ -406,6 +518,14 @@ public class YamlSchemaViolationTranslator {
             this.anchorRef = anchorRef;
         }
 
+        /**
+         * Converts the given token value to a character array. This method takes care of reversing any escape functions
+         * that were applied to the token string when it was first created by the validation library.
+         *
+         * @param token The token {@code String} to be converted
+         *
+         * @return The unescaped character array representation of the specified token
+         */
         private char[] tokenChars(String token) {
             if (token.indexOf('~') > 0 || token.indexOf("\\") > 0) {
                 // Unescape the token (watch out for double escape). See org.everit.json.schema.JSONPointer#escape
@@ -427,6 +547,11 @@ public class YamlSchemaViolationTranslator {
             }
         }
 
+        /**
+         * Determines whether or not the current token is an index token.
+         *
+         * @return {@code true} if an index token, {@code false} otherwise
+         */
         private boolean isIndexToken() {
             int idx = 0;
 

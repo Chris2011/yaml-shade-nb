@@ -29,6 +29,7 @@ import org.openide.loaders.DataObject;
 import org.openide.loaders.DataObjectNotFoundException;
 
 /**
+ * Provides the task associated with scanning {@code yaml} files being edited.
  *
  * @author Gavin Boshoff
  */
@@ -36,8 +37,14 @@ public class SchemaYamlScanner extends FileTaskScanner {
 
     private static final Logger LOGGER = Logger.getLogger(SchemaYamlScanner.class.getName());
 
+    /** The group name for general netbeans errors. */
     private static final String GROUP_NAME = "nb-tasklist-error";
 
+    /**
+     * Creates an instance of the scanner and will be how NetBeans instantiates the instance to be used during runtime.
+     *
+     * @return The {@code SchemaYamlScanner} instance used by the IDE
+     */
     public static SchemaYamlScanner create() {
         return new SchemaYamlScanner(
                 CommonUtil.getLocalized("TaskScanner.Label"),
@@ -45,10 +52,20 @@ public class SchemaYamlScanner extends FileTaskScanner {
         );
     }
 
+    /**
+     * Constructs a new instance of the scanner given the display name and description.
+     *
+     * @param displayName The {@code String} display name for the scanner
+     * @param description The {@code String} description for the scanner
+     */
     public SchemaYamlScanner(String displayName, String description) {
+        // TODO: GBO - Possible to make this constructor private
         super(displayName, description, null);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public List<? extends Task> scan(FileObject resource) {
         List<YamlSchemaViolation> violations;
@@ -73,6 +90,9 @@ public class SchemaYamlScanner extends FileTaskScanner {
         return tasks;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void attach(Callback callback) {}
 }
