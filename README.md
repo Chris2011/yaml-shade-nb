@@ -13,7 +13,7 @@ This plugin requires **NetBeans 12.2** or above running on **JDK 8** or above.
 3. Locate and select the `nbm` file previously downloaded and then *Install*
 
 ### Plugin Portal Update Center
-1. **Note:** May not be available if not yet verified. In this case follow manual method instead
+1. **Note:** May not be available if not yet verified. In this case follow manual method (above) instead
 2. Go to *Tools > Plugins > Available Plugins*
 3. Find and select plugin *YAML Schema Validation* and select *Install*
 
@@ -29,6 +29,7 @@ This plugin requires **NetBeans 12.2** or above running on **JDK 8** or above.
 
 ## Getting Started
 
+-  Plugin installation automatically enables the feature on all yaml files
 -  Enable YAML Schema Validation
     -  Specify the schema as comment in the YAML file (preferably at the top)
     -  Format chosen based on existing VSCode extension in order to improve IDE compatibility
@@ -39,6 +40,9 @@ This plugin requires **NetBeans 12.2** or above running on **JDK 8** or above.
 
 ```yaml
 # yaml-language-server: $schema=<urlToTheSchema>
+
+keyOne: value
+...
 ```
 
 
@@ -69,10 +73,11 @@ This plugin requires **NetBeans 12.2** or above running on **JDK 8** or above.
 ### Anything Else
 
 -  Anything else is likely related to this plugin
--  [Create an Issue](https://) with these details
+-  [Create an Issue](https://bitbucket.org/shadowtbss/yaml-shade-nb/issues) with these details
     -  NetBeans version
     -  Plugin version
-    -  Simple `yaml` sample that can be used to re-produce the issue
+    -  Issue/Request description
+    -  Simple `yaml` sample that can be used to re-produce the issue or serves as example
 
 
 ## Contributions
