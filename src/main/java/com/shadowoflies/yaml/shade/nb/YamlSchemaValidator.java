@@ -150,15 +150,20 @@ public class YamlSchemaValidator {
         switch (loadResult) {
             case NO_SCHEMA:
                 return false;
+            case LOADED_CACHE:
+            case LOADED_NEW:
+                return true;
+            case FILE_ERROR:
+            case FTP_ERROR:
             case HTTP_ERROR:
                 addViolation(dataObject, lineCookie, 0, "Could not retrieve schema");
                 return false;
             case INVALID_URL:
                 addViolation(dataObject, lineCookie, 0, "Schema URL is invalid");
                 return false;
-            case LOADED_CACHE:
-            case LOADED_NEW:
-                return true;
+            case FNF_ERROR:
+                addViolation(dataObject, lineCookie, 0, "Schema not found at location");
+                return false;
             case OTHER_ERROR:
             default:
                 return false;
@@ -173,6 +178,15 @@ public class YamlSchemaValidator {
                 addViolation(dataObject, lineCookie, violation.getLine(), violation.getMessage()));
     }
 
+    /**
+     * Adds a violation annotation, given the provided message and line number index. This violation annotation is the
+     * representation that the IDE can understand to show the appropriate message to the user.
+     *
+     * @param dataObject The data object containing the underlying yaml document being validated
+     * @param lineCookie The internal document lines reference
+     * @param line The line index on which the violation is present
+     * @param message The message to show as the violation
+     */
     private void addViolation(DataObject dataObject, LineCookie lineCookie, int line, String message) {
         YamlSchemaViolation violation;
         Line.Part currentPartLine;
