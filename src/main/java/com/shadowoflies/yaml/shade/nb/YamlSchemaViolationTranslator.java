@@ -71,14 +71,14 @@ public class YamlSchemaViolationTranslator {
      */
     @SuppressWarnings("UseSpecificCatch")
     List<Violation> translate(FileObject file) {
-        JSONObject jsonFromYaml;
+        List<JSONObject> yamlJsonDocs;
         Schema yamlSchema;
 
         try {
             yamlSchema = this.schemaManager.getSchema(file);
-            jsonFromYaml = yamlToJson(file.asText());
+            yamlJsonDocs = yamlToJson(file.asText());
 
-            return executeValidation(file, yamlSchema, jsonFromYaml);
+            return executeValidation(file, yamlSchema, yamlJsonDocs);
         } catch (Exception ex) {
             // We intentionally catch anything we did not expect to avoid disrupting the IDE
             LOGGER.log(Level.INFO, "Failed to complete the violation translation. "
@@ -89,18 +89,24 @@ public class YamlSchemaViolationTranslator {
 
     /**
      * Converts the {@code yaml} to {@code json} in order for the underlying schema validation to be able to process
-     * the document.
+     * the document. If the file contains multiple {@code yaml} documents, each will be converted to its own JSON
+     * object.
      *
      * @param yamlString The {@code yaml String} to be converted
      *
-     * @return The {@code JSONObject} representing the provided yaml
+     * @return The list of {@code JSONObject}s representing the one or more provided yaml documents
      */
-    private JSONObject yamlToJson(String yamlString) {
-        Map<String, Object> yamlDoc;
+    private List<JSONObject> yamlToJson(String yamlString) {
+        Iterable<Map<String, Object>> yamlDocIter;
+        List<JSONObject> yamlDocs;
 
-        yamlDoc = this.yamlHandler.load(yamlString);
+        yamlDocIter = (Iterable) this.yamlHandler.loadAll(yamlString);
 
-        return new JSONObject(yamlDoc);
+        // We need to process the iterable in order for parsing to occur
+        yamlDocs = new ArrayList<>();
+        yamlDocIter.forEach(yamlDoc -> yamlDocs.add(new JSONObject(yamlDoc)));
+
+        return yamlDocs;
     }
 
     /**
@@ -109,32 +115,42 @@ public class YamlSchemaViolationTranslator {
      *
      * @param file The file object reference
      * @param yamlSchema The yaml schema definition
-     * @param jsonObj The json object representing the original yaml document
+     * @param jsonObjects The list of json objects representing the original yaml documents
      *
      * @return The list of violations
      *
-     * @throws IOException If there is an issue while validating or translating the document violations
+     * @throws IOException If there is an issue while validating or translating the docIdx violations
      */
-    private List<Violation> executeValidation(FileObject file, Schema yamlSchema, JSONObject jsonObj)
+    private List<Violation> executeValidation(FileObject file, Schema yamlSchema, List<JSONObject> jsonObjects)
             throws IOException {
+        List<DocumentData> documents = null;
+        List<Violation> allViolations;
 
-        try {
-            yamlSchema.validate(jsonObj);
+        allViolations = new ArrayList<>();
+        for (int docIdx = 0; docIdx < jsonObjects.size(); docIdx++) {
 
-            // If there isn't an exception, there is no violation
-            return Collections.emptyList();
-        } catch (ValidationException ve) {
-            List<Violation> violations;
+            try {
+                yamlSchema.validate(jsonObjects.get(docIdx));
+            } catch (ValidationException ve) {
+                List<Violation> docViolations;
 
-            violations = new ArrayList<>();
-            extractViolation(ve, violations);
+                docViolations = new ArrayList<>();
 
-            if (!violations.isEmpty()) {
-                mapViolations(file, violations);
+                extractViolation(ve, docViolations, docIdx);
+
+                if (!docViolations.isEmpty()) {
+                    // Don't build the docIdx list until it is needed
+                    if (documents == null) {
+                        documents = buildDocuments(file, jsonObjects.size());
+                    }
+
+                    mapViolations(documents, docViolations);
+                    allViolations.addAll(docViolations);
+                }
             }
-
-            return violations;
         }
+
+        return allViolations;
     }
 
     /**
@@ -144,7 +160,7 @@ public class YamlSchemaViolationTranslator {
      * @param ve The violation exception to be extracted
      * @param violations The list of violations being populated
      */
-    private void extractViolation(ValidationException ve, List<Violation> violations) {
+    private void extractViolation(ValidationException ve, List<Violation> violations, int documentIdx) {
         if (ve == null) return;
 
         if (ve.getCausingExceptions().isEmpty()) {
@@ -153,39 +169,109 @@ public class YamlSchemaViolationTranslator {
             violation = new Violation();
             violation.setMessage(ve.getErrorMessage());
             violation.setPointer(ve.getPointerToViolation());
+            violation.setDocIdx(documentIdx);
 
             violations.add(violation);
         } else {
             ve.getCausingExceptions()
-                    .forEach(causingEx -> extractViolation(causingEx, violations));
+                    .forEach(causingEx -> extractViolation(causingEx, violations, documentIdx));
         }
+    }
+
+    /**
+     * Builds the list of internal documents. In most cases, this will be returning a list with a single item. However,
+     * for YAML files that consist of multiple documents, the list will contain an entry for each of these documents.
+     *
+     * @param file The yaml file object from which to extract the documents
+     * @param documentCount The expected number of documents to be found
+     *
+     * @return The list containing each of the documents found within the yaml file object
+     *
+     * @throws IOException If there is an error reading from the file object
+     */
+    private List<DocumentData> buildDocuments(FileObject file, int documentCount) throws IOException {
+        List<DocumentData> documents;
+        DocumentData document;
+
+        documents = new ArrayList<>();
+        document = new DocumentData(0);
+        documents.add(document);
+
+        if (documentCount > 1) {
+            List<String> yamlLines;
+
+            yamlLines = new ArrayList<>(file.asLines());
+            for (int lIdx = 0; lIdx < yamlLines.size(); lIdx++) {
+                String line = yamlLines.get(lIdx);
+                if (isDocumentMarker(line)) {
+                    document = new DocumentData(lIdx + 1);
+                    documents.add(document);
+                } else {
+                    document.addLine(line);
+                }
+            }
+        } else {
+            document.addLines(file.asLines());
+        }
+
+        // We should always have the exact number of documents, or 1 extra. An extra docIdx is due to the first
+        // actual docIdx being prefixed by the docIdx marker. If we have 1 extra, we remove the first
+        if (documents.size() - documentCount == 1) {
+            documents.remove(0);
+        }
+
+        return documents;
+    }
+
+    /**
+     * Checks if the specified line is considered a document marker. Document marker lines are lines that consist of
+     * 3 consecutive dashes. i.e. {@code ---}.
+     *
+     * @param line The line to check
+     *
+     * @return {@code true} if line is a document marker, {@code false} otherwise
+     */
+    private boolean isDocumentMarker(String line) {
+        if (line.length() > 2) {
+            for (int cIdx = 0; cIdx < 3; cIdx++) {
+                if (line.charAt(cIdx) != '-') {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     /**
      * Maps the violation details provided by the validator to their appropriate locations in the file object.
      *
-     * @param file The containing file object used to find the location of each violation
-     * @param violations The violations to be mapped to their respective locations in the originating document
+     * @param documents The documents extracted from the containing file object to be used to find the location of
+     *      each violation
+     * @param violations The violations to be mapped to their respective locations in the originating docIdx
      *
      * @throws IOException If there is an error mapping the violations to the file content
      */
-    private void mapViolations(FileObject file, List<Violation> violations) throws IOException {
+    private void mapViolations(List<DocumentData> documents, List<Violation> violations) throws IOException {
         for (Violation violation : violations) {
             Iterator<Token> tokens;
-            Token token;
 
             tokens = pointerTokens(violation).stream().map(Token::new).iterator();
             if (!tokens.hasNext()) {
                 continue;
             }
 
-            token = tokens.next();
-
-            List<String> fileLines = file.asLines();
+            DocumentData document;
+            Token token;
             String line;
 
-            for (int lIdx = 0; lIdx < fileLines.size(); lIdx++) {
-                line = fileLines.get(lIdx);
+            document = documents.get(violation.getDocIdx());
+            token = tokens.next();
+
+            for (int lIdx = 0; lIdx < document.lineCount(); lIdx++) {
+                line = document.line(lIdx);
 
                 if (token.index) {
                     int matchedIndices;
@@ -200,8 +286,8 @@ public class YamlSchemaViolationTranslator {
                         if (matchesIndexToken(line, token)) {
                             matchedIndices++;
 
-                            if (matchedIndices < tknIdx && ++lIdx < fileLines.size() && token.anchorRef == null) {
-                                line = fileLines.get(lIdx);
+                            if (matchedIndices < tknIdx && ++lIdx < document.lineCount() && token.anchorRef == null) {
+                                line = document.line(lIdx);
                             } else if (tokens.hasNext()) {
                                 Optional<String> anchorRef;
 
@@ -217,8 +303,8 @@ public class YamlSchemaViolationTranslator {
                             } else {
                                 break;
                             }
-                        } else if (++lIdx < fileLines.size()) {
-                            line = fileLines.get(lIdx);
+                        } else if (++lIdx < document.lineCount()) {
+                            line = document.line(lIdx);
                         } else {
                             break;
                         }
@@ -227,7 +313,7 @@ public class YamlSchemaViolationTranslator {
                     if (tokens.hasNext()) {
                         token = tokens.next();
                     } else {
-                        violation.setLine(lIdx);
+                        violation.setLine(document.getFileLineIndex(lIdx));
                         break;
                     }
                 } else if (matchesToken(line, token)) {
@@ -244,7 +330,7 @@ public class YamlSchemaViolationTranslator {
                             token = tokens.next();
                         }
                     } else {
-                        violation.setLine(lIdx);
+                        violation.setLine(document.getFileLineIndex(lIdx));
                         break;
                     }
                 }
@@ -456,12 +542,13 @@ public class YamlSchemaViolationTranslator {
     }
 
     /**
-     * Representation of a violation contained in the document.
+     * Representation of a violation contained in the docIdx.
      */
     static class Violation {
 
         private String pointer;
         private String message;
+        private int docIdx;
         private int line;
 
         private Violation() {}
@@ -482,6 +569,14 @@ public class YamlSchemaViolationTranslator {
             this.pointer = pointer;
         }
 
+        public int getDocIdx() {
+            return docIdx;
+        }
+
+        public void setDocIdx(int docIdx) {
+            this.docIdx = docIdx;
+        }
+
         public int getLine() {
             return line;
         }
@@ -492,7 +587,48 @@ public class YamlSchemaViolationTranslator {
 
         @Override
         public String toString() {
-            return "Violation{" + "pointer=" + pointer + ", message=" + message + ", line=" + line + '}';
+            return new StringBuilder("Violation{")
+                    .append("pointer=").append(pointer)
+                    .append(", message=").append(message)
+                    .append(", document=").append(docIdx)
+                    .append(", line=").append(line)
+                    .append('}')
+                    .toString();
+        }
+    }
+
+    /**
+     * Represents a single yaml document contained in a yaml file.
+     */
+    private static class DocumentData {
+
+        private final List<String> lines;
+        private final int startIdx;
+
+        private DocumentData(int startIdx) {
+            this.startIdx = startIdx;
+
+            this.lines = new ArrayList<>();
+        }
+
+        private void addLine(String line) {
+            this.lines.add(line);
+        }
+
+        private void addLines(List<String> lines) {
+            this.lines.addAll(lines);
+        }
+
+        private int lineCount() {
+            return this.lines.size();
+        }
+
+        private String line(int lineIdx) {
+            return this.lines.get(lineIdx);
+        }
+
+        private int getFileLineIndex(int lineIdx) {
+            return this.startIdx + lineIdx;
         }
     }
 
