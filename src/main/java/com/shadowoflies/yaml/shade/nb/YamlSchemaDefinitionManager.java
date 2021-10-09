@@ -17,6 +17,7 @@
 package com.shadowoflies.yaml.shade.nb;
 
 import java.io.Closeable;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
@@ -81,6 +82,8 @@ public class YamlSchemaDefinitionManager {
         HTTP_ERROR,
         /** Negative: Error associated with schema loaded through FTP */
         FTP_ERROR,
+        /** Negative: Schema loaded through FILE protocol could not be found */
+        FNF_ERROR,
         /** Negative: Error associated with schema loaded through FILE protocol */
         FILE_ERROR,
         /** Negative: Any other unexpected error */
@@ -294,6 +297,9 @@ public class YamlSchemaDefinitionManager {
         } catch (URISyntaxException | MalformedURLException ex) {
             LOGGER.log(Level.INFO, "FILE Location malformed: " + schemaFile, ex);
             return SchemaLoadResult.INVALID_URL;
+        } catch (FileNotFoundException fnfe) {
+            LOGGER.log(Level.INFO, "Failed to find schema from FILE: " + schemaFile, fnfe);
+            return SchemaLoadResult.FNF_ERROR;
         } catch (IOException ioe) {
             LOGGER.log(Level.INFO, "Failed to load schema from FILE: " + schemaFile, ioe);
             return SchemaLoadResult.FILE_ERROR;
