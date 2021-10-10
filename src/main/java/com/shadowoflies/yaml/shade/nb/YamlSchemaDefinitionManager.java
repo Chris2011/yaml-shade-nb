@@ -27,6 +27,8 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -72,10 +74,10 @@ public class YamlSchemaDefinitionManager {
     enum SchemaLoadResult {
         /** Neutral: No schema value */
         NO_SCHEMA,
-        /** Positive: Previously unseen schema definition loaded into cache */
-        LOADED_NEW,
-        /** Positive: Previously loaded schema definition reloaded from cache */
-        LOADED_CACHE,
+        /** Positive: Schema successfully loaded from either resource or cache */
+        SCHEMA_LOADED,
+        /** Neutral: Temporary value for schema being loaded asynchronously */
+        SCHEMA_LOADING,
         /** Negative: Location value provided for schema is considered invalid */
         INVALID_URL,
         /** Negative: Error associated with schema loaded through HTTP(S) */
@@ -106,14 +108,20 @@ public class YamlSchemaDefinitionManager {
     }
 
     /**
-     * Instructs the manager to load the schema, if any, associated with the provided {@code FileObject}. This method
+     * <p>Instructs the manager to load the schema, if any, associated with the provided {@code FileObject}. This method
      * can be called frequently, as it will not make calls to the external schema location once it has been retrieved.
+     * </p>
+     * <p>In order to reduce blocking in the IDE, a callback can be specified which will be called once the schema has
+     * been loaded. This is however only relevant when the schema has not been loaded before and means it should,
+     * generally speaking, only be called once per IDE session, per schema location.
+     * </p>
      *
      * @param file The file object containing a potentially schema constrained {@code yaml} document
+     * @param asyncLoadCallback The function to be called if the schema is being loaded asynchronously
      *
      * @return The result of the load action
      */
-    SchemaLoadResult loadSchema(FileObject file) {
+    SchemaLoadResult loadSchema(FileObject file, Consumer<SchemaLoadResult> asyncLoadCallback) {
         String schemaLocation;
 
         schemaLocation = extractSchemaLocation(file);
@@ -124,9 +132,9 @@ public class YamlSchemaDefinitionManager {
                     return SchemaLoadResult.INVALID_URL;
                 }
 
-                return loadSchema(schemaLocation);
+                return loadSchema(schemaLocation, asyncLoadCallback);
             } else {
-                return SchemaLoadResult.LOADED_CACHE;
+                return SchemaLoadResult.SCHEMA_LOADED;
             }
         }
 
@@ -177,22 +185,34 @@ public class YamlSchemaDefinitionManager {
      * definition retrieved accordingly.
      *
      * @param schemaLocation The location where the schema definition can be found
+     * @param asyncLoadCallback The function to be called if the schema has been loaded asynchronously
      *
      * @return A result representing the outcome of the load
      */
-    private SchemaLoadResult loadSchema(String schemaLocation) {
+    private SchemaLoadResult loadSchema(String schemaLocation, Consumer<SchemaLoadResult> asyncLoadCallback) {
+        AsyncSchemaLoader loader;
         String locationScheme;
 
         locationScheme = schemaLocation.substring(0, schemaLocation.indexOf(':'));
+        loader = new AsyncSchemaLoader(schemaLocation, asyncLoadCallback);
 
         switch (locationScheme) {
             case "http":
             case "https":
-                return loadFromUrl(schemaLocation);
+                new Thread(loader
+                        .withSchemaLoader(this::loadFromUrl))
+                        .start();
+                return SchemaLoadResult.SCHEMA_LOADING;
             case "ftp":
-                return loadFromFtp(schemaLocation);
+                new Thread(loader
+                        .withSchemaLoader(this::loadFromFtp))
+                        .start();
+                return SchemaLoadResult.SCHEMA_LOADING;
             case "file":
-                return loadFromFile(schemaLocation);
+                new Thread(loader
+                        .withSchemaLoader(this::loadFromFile))
+                        .start();
+                return SchemaLoadResult.SCHEMA_LOADING;
             default:
                 return SchemaLoadResult.INVALID_URL;
         }
@@ -222,7 +242,7 @@ public class YamlSchemaDefinitionManager {
 
                     this.schemaCache.put(schemaUrl, schema);
 
-                    return SchemaLoadResult.LOADED_NEW;
+                    return SchemaLoadResult.SCHEMA_LOADED;
                 } else {
                     return SchemaLoadResult.HTTP_ERROR;
                 }
@@ -257,7 +277,7 @@ public class YamlSchemaDefinitionManager {
 
             this.schemaCache.put(schemaFtp, schema);
 
-            return SchemaLoadResult.LOADED_NEW;
+            return SchemaLoadResult.SCHEMA_LOADED;
         } catch (MalformedURLException mue) {
             LOGGER.log(Level.INFO, "FTP Location malformed: " + schemaFtp, mue);
             return SchemaLoadResult.INVALID_URL;
@@ -293,7 +313,7 @@ public class YamlSchemaDefinitionManager {
 
             this.schemaCache.put(schemaFile, schema);
 
-            return SchemaLoadResult.LOADED_NEW;
+            return SchemaLoadResult.SCHEMA_LOADED;
         } catch (URISyntaxException | MalformedURLException ex) {
             LOGGER.log(Level.INFO, "FILE Location malformed: " + schemaFile, ex);
             return SchemaLoadResult.INVALID_URL;
@@ -323,6 +343,33 @@ public class YamlSchemaDefinitionManager {
                     // Ignore error (silent)
                 }
             }
+        }
+    }
+
+    /**
+     * A simple {@code Runnable} that chains the loading of a schema definition from the specified location to the
+     * consumer that should process the load result once the schema is loaded.
+     */
+    private static class AsyncSchemaLoader implements Runnable {
+
+        private final Consumer<SchemaLoadResult> loadedCallback;
+        private final String schemaLocation;
+
+        private Function<String, SchemaLoadResult> loader;
+
+        private AsyncSchemaLoader(String schemaLocation, Consumer<SchemaLoadResult> loadedCallback) {
+            this.schemaLocation = schemaLocation;
+            this.loadedCallback = loadedCallback;
+        }
+
+        private AsyncSchemaLoader withSchemaLoader(Function<String, SchemaLoadResult> loader) {
+            this.loader = loader;
+            return this;
+        }
+
+        @Override
+        public void run() {
+            loadedCallback.accept(this.loader.apply(schemaLocation));
         }
     }
 }

@@ -98,9 +98,14 @@ public class YamlModificationHandler implements Runnable {
                         .filter(dao -> dao != null)
                         .map(dao -> dao.getPrimaryFile())
                         .filter(file -> file != null && CommonUtil.isYamlFile(file))
+                        .distinct()
                         .forEach(file -> {
                             YamlSchemaValidator.handle(file);
 
+                            // Remove the file change listener, if it has been added before
+                            file.removeFileChangeListener(CHANGE_HANDLER);
+
+                            // Add the file change listener
                             file.addFileChangeListener(CHANGE_HANDLER);
                         });
             }

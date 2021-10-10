@@ -16,8 +16,6 @@
 
 package com.shadowoflies.yaml.shade.nb;
 
-import static com.shadowoflies.yaml.shade.nb.YamlSchemaViolation.ANNOTATION_TYPE;
-
 import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
@@ -77,10 +75,7 @@ public class SchemaYamlScanner extends FileTaskScanner {
                 violations = YamlSchemaValidator.violations(DataObject.find(resource));
 
                 for (YamlSchemaViolation violation : violations) {
-                    // TODO: GBO - Do we need this check???
-                    if (ANNOTATION_TYPE.equals(violation.getAnnotationType())) {
-                        tasks.add(Task.create(resource, GROUP_NAME, violation.getShortDescription(), violation.getLineNumber() + 1));
-                    }
+                    tasks.add(Task.create(resource, GROUP_NAME, violation.getShortDescription(), violation.getLineNumber() + 1));
                 }
             } catch (DataObjectNotFoundException donfe) {
                 LOGGER.log(Level.SEVERE, "Failed to find data object for resource : " + resource, donfe);

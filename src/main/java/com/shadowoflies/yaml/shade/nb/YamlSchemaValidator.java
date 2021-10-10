@@ -146,12 +146,44 @@ public class YamlSchemaValidator {
     private boolean checkSchema(DataObject dataObject, FileObject file, LineCookie lineCookie) {
         SchemaLoadResult loadResult;
 
-        loadResult = schemaManager.loadSchema(file);
+        loadResult = schemaManager.loadSchema(file, result -> {
+            if (handleAsyncLoadResult(result, dataObject, lineCookie)) {
+                validateFile(dataObject, file, lineCookie);
+            }
+        });
+
         switch (loadResult) {
+            case SCHEMA_LOADING:
             case NO_SCHEMA:
                 return false;
-            case LOADED_CACHE:
-            case LOADED_NEW:
+            case SCHEMA_LOADED:
+                return true;
+            case INVALID_URL:
+                addViolation(dataObject, lineCookie, 0, "Schema URL is invalid");
+                return false;
+            case OTHER_ERROR:
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * <p>Handle the schema load results that are returned during asynchronous loading of schema definitions. These will
+     * only be applicable to the possible results of a newly loaded schema definition.
+     * </p>
+     * <p>This function will also handle raising the applicable violation annotation, if there was an identifiable issue
+     * while loading the schema definition.
+     * </p>
+     *
+     * @param result The outcome for the schema definition load action
+     * @param dataObject The data object associated with the schema which should be loaded
+     * @param lineCookie The reference that can be used to work with the lines from the file
+     *
+     * @return {@code true} if the schema definition was successfully loaded, {@code false} otherwise
+     */
+    private boolean handleAsyncLoadResult(SchemaLoadResult result, DataObject dataObject, LineCookie lineCookie) {
+        switch (result) {
+            case SCHEMA_LOADED:
                 return true;
             case FILE_ERROR:
             case FTP_ERROR:
@@ -164,7 +196,6 @@ public class YamlSchemaValidator {
             case FNF_ERROR:
                 addViolation(dataObject, lineCookie, 0, "Schema not found at location");
                 return false;
-            case OTHER_ERROR:
             default:
                 return false;
         }
