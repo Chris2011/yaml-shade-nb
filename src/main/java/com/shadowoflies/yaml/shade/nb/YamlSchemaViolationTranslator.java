@@ -100,7 +100,11 @@ public class YamlSchemaViolationTranslator {
         Iterable<Map<String, Object>> yamlDocIter;
         List<JSONObject> yamlDocs;
 
-        yamlDocIter = (Iterable) this.yamlHandler.loadAll(yamlString);
+        // Less overhead to synchronize than to create a new instance for every parse (as indicated by docs)
+        // Generally only an issue during initial async loading of schema definitions
+        synchronized (yamlHandler) {
+            yamlDocIter = (Iterable) this.yamlHandler.loadAll(yamlString);
+        }
 
         // We need to process the iterable in order for parsing to occur
         yamlDocs = new ArrayList<>();
