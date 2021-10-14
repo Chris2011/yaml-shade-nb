@@ -1,8 +1,14 @@
 # Changelog
 
 -  **Upcoming Releases**
+    -  Fix support for list object violations
+
+-  **0.8** (October 2021): Improvements
     -  Add support for multiple YAML documents contained in a single YAML file
-    -  Add support for list object violations
+    -  Show more relevant messages when local schema definition retrieval errors occur
+    -  Load schema definitions asynchronously when retrieved for the first time
+    -  Started adding tests to ensure stability
+    -  Minor bugfixes
 
 -  **0.7** (September 2021): Official first release
     -  Add support for YAML anchors and following anchor references
