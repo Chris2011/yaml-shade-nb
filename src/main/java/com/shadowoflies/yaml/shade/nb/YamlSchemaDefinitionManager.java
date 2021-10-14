@@ -165,7 +165,7 @@ public class YamlSchemaDefinitionManager {
             Matcher matcher;
 
             for (String line : file.asLines()) {
-                if (line.charAt(0) == '#') {
+                if (line.length() > 0 && line.charAt(0) == '#') {
                     matcher = SCHEMA_URL_PTRN.matcher(line);
                     if (matcher.find()) {
                         return matcher.group(1);
