@@ -3,6 +3,9 @@
 -  **Upcoming Releases**
     -  Fix support for list object violations
 
+-  **0.9** (January 2022): Bug fix
+    - Fix mime type to allow NetBeans to search yaml files in global searches
+
 -  **0.8** (October 2021): Improvements
     -  Add support for multiple YAML documents contained in a single YAML file
     -  Show more relevant messages when local schema definition retrieval errors occur
